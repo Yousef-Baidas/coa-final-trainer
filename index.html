@@ -181,6 +181,38 @@
   .hide{display:none!important}
   a{color:var(--cyan)}
   .selfgrade{display:flex; gap:10px; margin-top:12px}
+  /* ---- pipeline hazard visualizer ---- */
+  .pgrid-wrap{position:relative; overflow-x:auto; margin:12px 0; -webkit-overflow-scrolling:touch; padding-top:18px}
+  .pgrid{display:grid; grid-template-columns:138px repeat(var(--cols),38px); gap:3px; min-width:max-content; font-family:var(--mono); font-size:12px}
+  .pg-hl{grid-column:1}
+  .pg-ch{text-align:center; color:var(--ink3); font-size:10.5px; padding:3px 0}
+  .pg-il{font-size:11px; color:var(--ink2); padding:5px 8px 5px 0; white-space:nowrap; display:flex; align-items:center; gap:5px; overflow:hidden}
+  .pg-il .pg-itxt{color:var(--ink)}
+  .pcell{height:30px; display:flex; align-items:center; justify-content:center; border-radius:6px; font-weight:600; color:var(--ink); border:1px solid transparent; user-select:none}
+  .pcell.empty{background:transparent}
+  .pcell.st0{background:rgba(70,200,223,.16); border-color:rgba(70,200,223,.42)}
+  .pcell.st1{background:rgba(120,150,255,.16); border-color:rgba(120,150,255,.42)}
+  .pcell.st2{background:rgba(255,176,0,.20); border-color:rgba(255,176,0,.55)}
+  .pcell.st3{background:rgba(63,214,132,.16); border-color:rgba(63,214,132,.45)}
+  .pcell.st4{background:rgba(180,140,255,.16); border-color:rgba(180,140,255,.45)}
+  .pcell.tap{cursor:pointer}
+  .pcell.tap:active{filter:brightness(1.3)}
+  .pcell.sel{outline:2px solid var(--amber); outline-offset:1px; box-shadow:0 0 0 2px rgba(255,176,0,.25)}
+  .pcell.flush{background:repeating-linear-gradient(45deg,rgba(255,93,99,.20),rgba(255,93,99,.20) 5px,transparent 5px,transparent 10px); border-color:rgba(255,93,99,.55); color:var(--red)}
+  .pg-arrows{position:absolute; left:0; top:0; pointer-events:none; overflow:visible}
+  .pg-foot{font-size:12.5px; color:var(--ink2); margin-top:9px}
+  .pg-foot b,.pg-cap b{color:var(--amber)}
+  .pg-cap{font-size:12.5px; color:var(--ink2); margin-top:7px; line-height:1.55}
+  .pg-cap .fw{color:var(--amber)}
+  .stall-steps{display:flex; flex-wrap:wrap; gap:9px; margin-top:13px}
+  .stall-steps .ss{display:flex; align-items:center; gap:7px; background:var(--surf2); border:1px solid var(--line2); border-radius:9px; padding:5px 9px; font-size:12.5px; font-family:var(--mono)}
+  .stall-steps .ss b{min-width:14px; text-align:center; color:var(--amber)}
+  .stall-steps .ssl{color:var(--ink3); font-size:11px}
+  .ssb{width:28px; height:28px; border-radius:7px; border:1px solid var(--line2); background:var(--surf); color:var(--ink); font-size:16px; cursor:pointer; font-family:var(--mono); line-height:1; padding:0}
+  .ssb:active{background:var(--amber); color:#1a1205}
+  .fwd-list{display:flex; flex-wrap:wrap; gap:7px; margin-top:11px; min-height:24px}
+  .fwd-chip{font-family:var(--mono); font-size:11.5px; background:rgba(255,176,0,.13); border:1px solid var(--amber-dim); color:var(--amber); border-radius:20px; padding:4px 10px; cursor:pointer}
+  .fwd-list .muted{color:var(--ink3); font-size:12px}
 </style>
 </head>
 <body>
@@ -513,6 +545,7 @@ function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 
 function renderQuestion(q,card,opt){
   opt=opt||{};
+  if(q&&q.type==='interactive'){return renderInteractive(q,card,opt);}
   const diff=q.difficulty||'';
   let html=`<div class="qmeta"><span class="topic">${esc(q.topic||'')}</span><span class="diff">${diff}</span></div>`;
   html+=promptHTML(q);
@@ -854,9 +887,293 @@ value = (−1)¹ × (1 + 0.25) × 2^(129−127)
  {h:'Forwarding, stalls &amp; the exam model',body:`
   <p>This course's no-forwarding timing: registers are <b>written on the rising edge</b> and <b>read on the falling edge</b> of the same cycle — so a producer's WB and a dependent's ID can share one cycle. Without forwarding a dependent instruction stalls until the producer reaches WB.</p>
   <p>The model exam problem (6 instructions, classic 5-stage, no forwarding, no prediction, Harvard, half-cycle register read/write) asks: (1) cycles with no hazards = N+4, then (2) re-count inserting the stalls each RAW dependency forces. Draw the stage grid, mark each dependency, insert bubbles, count.</p>`}
+,{h:'Forwarding &amp; stalls — visual',body:`
+  <p><b>Forwarding (bypassing)</b> sends a result straight from a pipeline register into a later instruction's <b>EX</b> input, instead of waiting for write-back. Two sources:</p>
+  <ul>
+  <li><span class="k">EX/MEM → EX</span>: producer is <b>1 instruction ahead</b> — its result just left EX.</li>
+  <li><span class="k">MEM/WB → EX</span>: producer is <b>2 ahead</b>, or a <span class="k">lw</span> result after its stall.</li>
+  </ul>
+  <p>Worked example — every use of <span class="k">$t0</span> is covered by an arrow, so <b>zero stalls</b>:</p>
+  <div class="pipe-demo" data-demo="fwd"></div>
+  <div class="callout warn"><span class="lab">Load-use is the exception</span>A <span class="k">lw</span> value isn't ready until the end of <b>MEM</b>. If the very next instruction needs it, forwarding alone can't help — insert <b>one</b> bubble, then forward <span class="k">MEM/WB → EX</span>:</div>
+  <div class="pipe-demo" data-demo="loaduse"></div>
+  <p><b>The register-file trick (the ×2 idea):</b> the register file <b>writes in the first half</b> of a cycle and <b>reads in the second half</b>. So a producer's WB and a dependent's ID can share one cycle — which is why a dependency 3 instructions apart needs no forward at all.</p>
+  <p><b>Structural hazard on memory:</b> IF and MEM both want memory in the same cycle. The fix is the <b>Harvard</b> split — separate instruction &amp; data memories — so fetch and load/store never collide.</p>
+  <div class="callout"><span class="lab">Timing</span>Cycles = <span class="k">N + (M−1) + stalls</span>. Six instructions, 5 stages, no stalls → <b>6 + (5−1) = 5 + (6−1) = 10</b>. Each load-use bubble adds one more.</div>
+  <p style="color:var(--ink3);font-size:12.5px">Now drill it: <b>Practice → Place the stalls</b> and <b>Place the forwards</b> (Chapter 4).</p>`}
+,{h:'Control hazards — flush &amp; prediction',body:`
+  <p>A branch outcome isn't known when the next instruction must be fetched. This course resolves <span class="k">beq</span> in <b>MEM</b>, but the pipeline keeps fetching meanwhile. If the branch is <b>taken</b>, the instructions already fetched behind it are wrong and get <b>flushed</b> (turned into bubbles):</p>
+  <div class="pipe-demo" data-demo="branch"></div>
+  <p>The fetch could go two places:</p>
+  <ul>
+  <li><span class="k">PC+4</span> — the fall-through (sequential) instruction.</li>
+  <li><span class="k">PC+4 + (imm&lt;&lt;2)</span> — the branch target, if taken. The offset is in <em>words</em>, so it is shifted left by 2.</li>
+  </ul>
+  <p><b>Predict not-taken</b> (the simple default): keep fetching <span class="k">PC+4</span>. Fall-through → no penalty; taken → flush the wrong instructions and restart at the target.</p>
+  <p><b>Predict taken:</b> fetch the target right away; flush if it turns out not-taken.</p>
+  <div class="callout"><span class="lab">Tie to the C code</span>For <span class="k">if(mark&gt;=50) printf("pass"); else printf("fail");</span> the compiler emits a branch on the <em>opposite</em> test (e.g. <span class="k">blt mark,50,else</span>). "Predict not-taken" bets the <span class="k">if</span> body runs — a good bet whenever marks are usually ≥ 50.</div>`}
 ]}
 ];}
+
+/* ===================== PIPELINE HAZARD VISUALIZER + INTERACTIVE DRILLS ===================== */
+const PSL=['F','D','EX','M','WB'];
+const isReg=r=>!!r&&r!=='$zero'&&r!=='$0';
+
+/* Minimal forwarding schedule: start cycle + stalls per instruction + the forwarding paths needed. */
+function pipeSchedule(prog){
+  const n=prog.length, start=new Array(n), stalls=new Array(n).fill(0);
+  for(let i=0;i<n;i++){
+    let c=i===0?1:start[i-1]+1;
+    const reads=(prog[i].srcs||[]).filter(isReg);
+    for(let p=i-1;p>=0;p--){
+      if(isReg(prog[p].dst)&&reads.includes(prog[p].dst)){
+        const need=prog[p].load?start[p]+2:start[p]+1; // load result 1 cycle later than ALU
+        if(need>c)c=need;
+      }
+    }
+    start[i]=c; stalls[i]=c-(i===0?1:start[i-1]+1);
+  }
+  const forwards=[];
+  for(let i=0;i<n;i++){
+    const reads=(prog[i].srcs||[]).filter(isReg); const seen={};
+    for(const r of reads){
+      if(seen[r])continue; seen[r]=1;
+      let p=-1; for(let q=i-1;q>=0;q--){ if(prog[q].dst===r){p=q;break;} }
+      if(p<0)continue;
+      const cEX=start[i]+2; let src=null;
+      if(cEX===start[p]+3)src='EX/MEM';        // producer 1 ahead
+      else if(cEX===start[p]+4)src='MEM/WB';   // producer 2 ahead, or lw after its stall
+      if(src)forwards.push({from:p,to:i,reg:r,src});
+    }
+  }
+  return {start,stalls,forwards,total:start[n-1]+4};
+}
+
+function pgridHTML(prog,start,T,opt){
+  opt=opt||{};
+  let h='<div class="pgrid" style="--cols:'+T+'">';
+  h+='<div class="pg-hl">&nbsp;</div>';
+  for(let c=1;c<=T;c++)h+='<div class="pg-ch">C'+c+'</div>';
+  for(let i=0;i<prog.length;i++){
+    h+='<div class="pg-il">'+esc(prog[i].lbl)+': <span class="pg-itxt">'+esc(prog[i].txt)+'</span></div>';
+    const s=start[i];
+    for(let c=1;c<=T;c++){
+      const k=c-s;
+      if(k>=0&&k<5) h+='<div class="pcell st'+k+(opt.tap?' tap':'')+'" data-i="'+i+'" data-k="'+k+'" data-c="'+c+'">'+PSL[k]+'</div>';
+      else h+='<div class="pcell empty" data-i="'+i+'" data-c="'+c+'"></div>';
+    }
+  }
+  return h+'</div>';
+}
+
+function staticGridHTML(rows,T){
+  let h='<div class="pgrid" style="--cols:'+T+'">';
+  h+='<div class="pg-hl">&nbsp;</div>';
+  for(let c=1;c<=T;c++)h+='<div class="pg-ch">C'+c+'</div>';
+  rows.forEach(row=>{
+    h+='<div class="pg-il">'+esc(row.lbl)+': <span class="pg-itxt">'+esc(row.txt)+'</span></div>';
+    const map={}; (row.cells||[]).forEach(ce=>map[ce.c]=ce);
+    for(let c=1;c<=T;c++){
+      const ce=map[c];
+      if(ce) h+='<div class="pcell st'+ce.k+(ce.flush?' flush':'')+'">'+(ce.flush?'✕':PSL[ce.k])+'</div>';
+      else h+='<div class="pcell empty"></div>';
+    }
+  });
+  return h+'</div>';
+}
+
+/* Draw curved forwarding arrows from producer stage cell to consumer EX cell. */
+function pgArrows(wrap,specs){
+  if(!wrap)return;
+  const svg=wrap.querySelector('.pg-arrows'); if(!svg)return;
+  const wr=wrap.getBoundingClientRect(); if(wr.width<2){svg.innerHTML='';return;}
+  svg.style.width=wr.width+'px'; svg.style.height=wr.height+'px';
+  let inner='<defs><marker id="pah" markerWidth="9" markerHeight="9" refX="6.5" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#ffb000"/></marker></defs>';
+  specs.forEach(a=>{
+    const c1=wrap.querySelector('.pcell[data-i="'+a.from+'"][data-k="'+a.fromK+'"]');
+    const c2=wrap.querySelector('.pcell[data-i="'+a.to+'"][data-k="2"]');
+    if(!c1||!c2)return;
+    const r1=c1.getBoundingClientRect(), r2=c2.getBoundingClientRect();
+    const x1=r1.left-wr.left+r1.width/2, y1=r1.top-wr.top+r1.height/2;
+    const x2=r2.left-wr.left+r2.width/2, y2=r2.top-wr.top+r2.height/2;
+    const my=Math.min(y1,y2)-12;
+    inner+='<path d="M'+x1+','+y1+' C '+x1+','+my+' '+x2+','+my+' '+x2+','+y2+'" fill="none" stroke="#ffb000" stroke-width="2.2" marker-end="url(#pah)" opacity="0.9"/>';
+  });
+  svg.innerHTML=inner;
+}
+
+/* Static worked example for the Learn tab: grid + correct forwarding arrows + caption. */
+function mountStaticDemo(el,prog){
+  const sd=pipeSchedule(prog);
+  const specs=sd.forwards.map(f=>({from:f.from,fromK:f.src==='EX/MEM'?2:3,to:f.to}));
+  const cap='Forwards: '+(sd.forwards.length?sd.forwards.map(f=>'<span class="fw">'+prog[f.from].lbl+' '+f.src+' → '+prog[f.to].lbl+' EX</span>').join(', '):'none')+'. Stalls: <b>'+sd.stalls.reduce((a,b)=>a+b,0)+'</b> · total cycles: <b>'+sd.total+'</b>.';
+  el.innerHTML='<div class="pgrid-wrap">'+pgridHTML(prog,sd.start,sd.total,{})+'<svg class="pg-arrows"></svg></div><div class="pg-cap">'+cap+'</div>';
+  const wrap=el.querySelector('.pgrid-wrap');
+  const draw=()=>pgArrows(wrap,specs);
+  requestAnimationFrame(draw);
+  const det=el.closest('details');
+  if(det)det.addEventListener('toggle',()=>{ if(det.open)requestAnimationFrame(draw); });
+  window.addEventListener('resize',()=>{ if(el.isConnected)draw(); });
+}
+
+function mountBranchDemo(el){
+  const rows=[
+    {lbl:'I1',txt:'beq $s1,$s2,L',cells:[{c:1,k:0},{c:2,k:1},{c:3,k:2},{c:4,k:3},{c:5,k:4}]},
+    {lbl:'I2',txt:'(PC+4, wrong)',cells:[{c:2,k:0,flush:1},{c:3,k:1,flush:1},{c:4,k:2,flush:1}]},
+    {lbl:'I3',txt:'(PC+8, wrong)',cells:[{c:3,k:0,flush:1},{c:4,k:1,flush:1}]},
+    {lbl:'I4',txt:'(PC+12, wrong)',cells:[{c:4,k:0,flush:1}]},
+    {lbl:'L',txt:'target',cells:[{c:5,k:0},{c:6,k:1},{c:7,k:2},{c:8,k:3},{c:9,k:4}]}
+  ];
+  el.innerHTML='<div class="pgrid-wrap">'+staticGridHTML(rows,9)+'</div><div class="pg-cap">beq resolves in <b>MEM</b> (C4); the 3 instructions fetched behind it are <span class="fw">flushed</span> → a 3-cycle penalty. Predict-not-taken pays this <em>only</em> when the branch is actually taken.</div>';
+}
+
+function mountLearnDemos(){
+  document.querySelectorAll('.pipe-demo').forEach(el=>{
+    const d=el.dataset.demo;
+    if(d==='fwd') mountStaticDemo(el,[
+      {lbl:'I1',txt:'add $t0,$s1,$s2',dst:'$t0',srcs:['$s1','$s2']},
+      {lbl:'I2',txt:'sub $t3,$t0,$s4',dst:'$t3',srcs:['$t0','$s4']},
+      {lbl:'I3',txt:'and $t5,$t0,$t3',dst:'$t5',srcs:['$t0','$t3']}]);
+    else if(d==='loaduse') mountStaticDemo(el,[
+      {lbl:'I1',txt:'lw $t0,0($s1)',dst:'$t0',srcs:['$s1'],load:true},
+      {lbl:'I2',txt:'add $t3,$t0,$s4',dst:'$t3',srcs:['$t0','$s4']}]);
+    else if(d==='branch') mountBranchDemo(el);
+  });
+}
+
+/* ---- interactive widget: place the stalls ---- */
+function makeStallWidget(prog){
+  const sched=pipeSchedule(prog); const n=prog.length; const user=new Array(n).fill(0);
+  return {topic:'Place the stalls',difficulty:'medium',type:'interactive',
+    prompt:'Forwarding is ON. Insert the MINIMUM stall (bubble) cycles before each instruction so every load-use hazard is resolved, then Check.',
+    mount(el){
+      const startOf=()=>{ const s=[]; for(let i=0;i<n;i++)s[i]=i===0?1:s[i-1]+1+(user[i]||0); return s; };
+      function render(){
+        const start=startOf(); const T=start[n-1]+4;
+        let h=pgridHTML(prog,start,T,{});
+        h+='<div class="stall-steps">';
+        for(let i=1;i<n;i++) h+='<div class="ss"><span>'+esc(prog[i].lbl)+'</span><button class="ssb" data-dec="'+i+'">−</button><b>'+(user[i]||0)+'</b><button class="ssb" data-inc="'+i+'">+</button><span class="ssl">stall'+((user[i]||0)===1?'':'s')+'</span></div>';
+        h+='</div><div class="pg-foot">Total cycles: <b>'+T+'</b></div>';
+        el.innerHTML=h;
+        el.querySelectorAll('[data-inc]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.inc; user[i]=(user[i]||0)+1; render(); });
+        el.querySelectorAll('[data-dec]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.dec; if(user[i]>0)user[i]--; render(); });
+      }
+      render();
+      return {
+        check(){
+          let ok=true; for(let i=0;i<n;i++) if((user[i]||0)!==sched.stalls[i]) ok=false;
+          const needList=[]; for(let i=0;i<n;i++) if(sched.stalls[i]>0) needList.push(sched.stalls[i]+' before '+prog[i].lbl);
+          const exp=(needList.length?'Correct: '+needList.join(', ')+' (load-use → 1 bubble, then forward MEM/WB→EX). ':'No stalls needed — forwarding covers every dependency. ')+'Total = N + 4 + stalls = '+n+' + 4 + '+sched.stalls.reduce((a,b)=>a+b,0)+' = '+sched.total+' cycles.';
+          return {ok,exp};
+        },
+        reset(){ for(let i=0;i<n;i++)user[i]=0; render(); }
+      };
+    }};
+}
+
+/* ---- interactive widget: place the forwards ---- */
+function makeForwardWidget(prog){
+  const sched=pipeSchedule(prog); const n=prog.length;
+  const want=sched.forwards.map(f=>({from:f.from,to:f.to,src:f.src}));
+  let arrows=[]; let pend=null;
+  const srcName=k=>k===2?'EX/MEM':'MEM/WB';
+  return {topic:'Place the forwards',difficulty:'hard',type:'interactive',
+    prompt:'Forwarding is ON; needed stalls are already shown. Tap a PRODUCER stage cell (an EX or MEM box), then the CONSUMER’s EX cell, to draw each forwarding arrow. Tap a chip to delete it. Required arrows: '+want.length+'.',
+    mount(el){
+      function render(){
+        let h='<div class="pgrid-wrap">'+pgridHTML(prog,sched.start,sched.total,{tap:true})+'<svg class="pg-arrows"></svg></div>';
+        h+='<div class="fwd-list">'+(arrows.length?arrows.map((a,idx)=>'<span class="fwd-chip" data-del="'+idx+'">'+prog[a.from].lbl+' '+srcName(a.fromK)+' → '+prog[a.to].lbl+' EX ✕</span>').join(''):'<span class="muted">no arrows yet — tap a producer EX/MEM cell, then a consumer EX cell</span>')+'</div>';
+        el.innerHTML=h;
+        const wrap=el.querySelector('.pgrid-wrap');
+        el.querySelectorAll('.pcell').forEach(c=>{
+          c.onclick=()=>{
+            const i=+c.dataset.i; const k=(c.dataset.k===undefined)?-1:+c.dataset.k;
+            if(pend===null){
+              if(k===2||k===3){ pend={i,k}; c.classList.add('sel'); }
+            } else {
+              if(k===2 && i>pend.i && !arrows.some(a=>a.from===pend.i&&a.fromK===pend.k&&a.to===i)){
+                arrows.push({from:pend.i,fromK:pend.k,to:i});
+              }
+              pend=null; render();
+            }
+          };
+        });
+        el.querySelectorAll('[data-del]').forEach(ch=>ch.onclick=(e)=>{ e.stopPropagation(); arrows.splice(+ch.dataset.del,1); render(); });
+        requestAnimationFrame(()=>pgArrows(wrap,arrows));
+      }
+      render();
+      window.addEventListener('resize',()=>{ if(el.isConnected)pgArrows(el.querySelector('.pgrid-wrap'),arrows); });
+      return {
+        check(){
+          const key=a=>a.from+'>'+a.to+':'+srcName(a.fromK);
+          const got={}, w={}; arrows.forEach(a=>got[key(a)]=1); want.forEach(c=>w[c.from+'>'+c.to+':'+c.src]=1);
+          const gk=Object.keys(got), wk=Object.keys(w);
+          const ok=gk.length===wk.length && wk.every(x=>got[x]);
+          const desc=want.length?want.map(c=>prog[c.from].lbl+' '+c.src+' → '+prog[c.to].lbl+' EX').join('; '):'none needed';
+          return {ok,exp:'Correct forwards ('+want.length+'): '+desc+'. EX/MEM feeds the next instruction; MEM/WB feeds two-later, or a lw result after its stall.'};
+        },
+        reset(){ arrows=[]; pend=null; render(); }
+      };
+    }};
+}
+
+const PIPE_REGS=['$t0','$t1','$t2','$t3','$t4','$t5','$s0','$s1','$s2','$s3'];
+function gPlaceStall(){
+  const r=shuffle(PIPE_REGS).slice(0,5); const a=r[0],b=r[1],c=r[2],d=r[3],e=r[4];
+  const progs=[
+    [ {lbl:'I1',txt:'lw '+a+', 0('+b+')',dst:a,srcs:[b],load:true},
+      {lbl:'I2',txt:'add '+c+', '+a+', '+d,dst:c,srcs:[a,d]},
+      {lbl:'I3',txt:'sub '+e+', '+c+', '+b,dst:e,srcs:[c,b]} ],
+    [ {lbl:'I1',txt:'add '+a+', '+b+', '+c,dst:a,srcs:[b,c]},
+      {lbl:'I2',txt:'lw '+d+', 0('+a+')',dst:d,srcs:[a],load:true},
+      {lbl:'I3',txt:'or '+e+', '+d+', '+b,dst:e,srcs:[d,b]} ],
+    [ {lbl:'I1',txt:'lw '+a+', 4('+b+')',dst:a,srcs:[b],load:true},
+      {lbl:'I2',txt:'sub '+c+', '+b+', '+d,dst:c,srcs:[b,d]},
+      {lbl:'I3',txt:'and '+e+', '+a+', '+c,dst:e,srcs:[a,c]} ]
+  ];
+  return makeStallWidget(pick(progs));
+}
+function gPlaceForward(){
+  const r=shuffle(PIPE_REGS).slice(0,5); const a=r[0],b=r[1],c=r[2],d=r[3],e=r[4];
+  const progs=[
+    [ {lbl:'I1',txt:'add '+a+', '+b+', '+c,dst:a,srcs:[b,c]},
+      {lbl:'I2',txt:'sub '+d+', '+a+', '+b,dst:d,srcs:[a,b]} ],
+    [ {lbl:'I1',txt:'add '+a+', '+b+', '+c,dst:a,srcs:[b,c]},
+      {lbl:'I2',txt:'or '+d+', '+e+', '+b,dst:d,srcs:[e,b]},
+      {lbl:'I3',txt:'and '+e+', '+a+', '+d,dst:e,srcs:[a,d]} ],
+    [ {lbl:'I1',txt:'lw '+a+', 0('+b+')',dst:a,srcs:[b],load:true},
+      {lbl:'I2',txt:'add '+c+', '+a+', '+d,dst:c,srcs:[a,d]} ]
+  ];
+  return makeForwardWidget(pick(progs));
+}
+
+function renderInteractive(q,card,opt){
+  opt=opt||{};
+  const diff=q.difficulty||'';
+  let h='<div class="qmeta"><span class="topic">'+esc(q.topic||'')+'</span><span class="diff">'+esc(diff)+'</span></div>';
+  h+='<div class="qprompt">'+esc(q.prompt)+'</div>';
+  h+='<div id="iw"></div><div class="verdict" id="vd"></div>';
+  h+='<div class="btnrow"><button class="btn primary" id="check">Check</button><button class="btn ghost" id="reset">Reset</button><button class="btn ghost" id="next" disabled>'+(opt.nextLabel||'Next →')+'</button></div>';
+  card.innerHTML=h;
+  const ctl=q.mount(card.querySelector('#iw'));
+  const vd=card.querySelector('#vd'),checkBtn=card.querySelector('#check'),resetBtn=card.querySelector('#reset'),nextBtn=card.querySelector('#next');
+  if(nextBtn&&opt.onNext)nextBtn.onclick=opt.onNext;
+  let done=false;
+  checkBtn.onclick=()=>{
+    if(done)return; done=true;
+    const r=ctl.check();
+    vd.className='verdict show '+(r.ok?'ok':'no');
+    vd.innerHTML='<div class="head">'+(r.ok?'✓ Correct':'✗ Not quite')+'</div>'+(r.exp?'<div class="exp">'+esc(r.exp)+'</div>':'');
+    checkBtn.disabled=true; resetBtn.disabled=true;
+    if(nextBtn)nextBtn.disabled=false;
+    if(opt.onResult)opt.onResult(r.ok);
+  };
+  resetBtn.onclick=()=>{ if(done)return; if(ctl.reset)ctl.reset(); vd.className='verdict'; vd.innerHTML=''; };
+}
+
+GEN[4].push(gPlaceStall,gPlaceForward);
 buildLearn();
+mountLearnDemos();
 </script>
 </body>
 </html>
